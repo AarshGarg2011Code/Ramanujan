@@ -198,36 +198,9 @@ if __name__ == "__main__":
     print("=" * 60)
     
     # Load or create training data - Conversational dataset
-    sample_text = """
-    User: Hello! How are you?
-    AI: I'm doing well, thank you for asking! How can I help you today?
-    User: What can you do?
-    AI: I can help answer questions, have conversations, and provide information on various topics.
-    User: Tell me about artificial intelligence.
-    AI: Artificial intelligence is the simulation of human intelligence by computers. It includes machine learning, deep learning, and natural language processing.
-    User: That sounds interesting!
-    AI: Yes, AI is transforming many industries and making a big impact on our world.
-    User: Can you help me learn programming?
-    AI: Absolutely! I can help you learn programming concepts, explain code, and guide you through projects.
-    User: What's the best programming language to learn?
-    AI: That depends on your goals. Python is great for beginners, JavaScript for web development, and C++ for performance-critical applications.
-    User: I want to build a chatbot.
-    AI: Great choice! You can start with Python and libraries like PyTorch or TensorFlow to build a chatbot.
-    User: How long does it take to learn?
-    AI: It varies, but with consistent practice, you can build basic applications in a few months.
-    User: What's the first step?
-    AI: Start by learning Python basics, then move to data structures, and finally explore machine learning libraries.
-    User: Thanks for your help!
-    AI: You're welcome! Feel free to ask if you have more questions. Good luck with your learning!
-    User: I appreciate your assistance.
-    AI: Happy to help! Remember, persistence and practice are key to success in programming.
-    User: What's your favorite topic?
-    AI: I enjoy discussing technology, science, and learning. But my favorite is helping people achieve their goals.
-    User: Do you have any advice?
-    AI: Stay curious, keep learning, and don't be afraid to make mistakes. They're valuable learning opportunities.
-    User: That's wise advice.
-    AI: I hope it helps you on your journey. Technology and learning are constantly evolving.
-    """ * 10  # Repeat to make it larger for better training
+    # EDIT - Used basic problem generator instead of chatbot dataset
+    from probgen_basic import format_as_sample_text
+    sample_text = format_as_sample_text()
     
     print(f"Dataset size: {len(sample_text)} characters")
     print(f"Unique characters: {len(set(sample_text))}")
