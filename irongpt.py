@@ -1,255 +1,41 @@
 """
-Language Model Training with PyTorch
-A complete single-file implementation of a character-level language model
+IronGPT - TensorFlow / Keras implementation
 """
-
-import torch
-import torch.nn as nn
-import torch.optim as optim
-from torch.utils.data import Dataset, DataLoader
-import numpy as np
-from collections import Counter
 import os
+import numpy as np
+import tensorflow as tf
+from tensorflow.keras import layers, models
 
-# ==================== CONFIGURATION ====================
-DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-EMBEDDING_DIM = 64  # Reduced
-HIDDEN_DIM = 128    # Reduced
-NUM_LAYERS = 1      # Reduced
-VOCAB_SIZE = 256
-BATCH_SIZE = 64     # Increased for faster processing
-LEARNING_RATE = 0.001
-EPOCHS = 3          # Reduced for testing
-SEQUENCE_LENGTH = 50  # Reduced
-DROPOUT = 0.2       # Reduced
+DEVICE = "/GPU:0" if tf.config.list_physical_devices("GPU") else "/CPU:0"
+EMBEDDING_DIM = 3; HIDDEN_DIM = 6; BATCH_SIZE = 3; LEARNING_RATE = 0.001; EPOCHS = 5; SEQUENCE_LENGTH = 50; DROPOUT = 0.2; MODEL_PATH = "ramanujan.keras"
+print("Using device:", DEVICE)
+print("TensorFlow:", tf.__version__)
 
-print(f"Using device: {DEVICE}")
+def prepare_data(text): chars = sorted(set(text)); char_to_idx = {c: i for i, c in enumerate(chars)}; idx_to_char = {i: c for c, i in char_to_idx.items()}; vocab_size = len(chars); encoded = np.array([char_to_idx[c] for c in text], dtype=np.int32); return encoded, char_to_idx, idx_to_char, vocab_size
+def create_dataset(encoded): inputs = encoded[:-1]; targets = encoded[SEQUENCE_LENGTH:]; dataset = tf.keras.utils.timeseries_dataset_from_array(data=inputs, targets=targets, sequence_length=SEQUENCE_LENGTH, sequence_stride=1, batch_size=BATCH_SIZE, shuffle=True); return dataset.prefetch(tf.data.AUTOTUNE)
+def build_model(vocab_size): model = models.Sequential([layers.Input(shape=(SEQUENCE_LENGTH,)), layers.Embedding(input_dim=vocab_size, output_dim=EMBEDDING_DIM), layers.Dropout(DROPOUT), layers.LSTM(HIDDEN_DIM, return_sequences=False), layers.Dropout(DROPOUT), layers.Dense(vocab_size)]); model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=LEARNING_RATE), loss=tf.keras.losses.SparseCategoricalCrossentropy(from_logits=True), metrics=["accuracy"]); return model
+def train_model(model, train_data, val_data): callbacks = [tf.keras.callbacks.ModelCheckpoint(MODEL_PATH, monitor="val_loss", save_best_only=True), tf.keras.callbacks.ReduceLROnPlateau(monitor="val_loss", factor=0.5, patience=2), tf.keras.callbacks.EarlyStopping(monitor="val_loss", patience=4, restore_best_weights=True)]; model.fit(train_data, validation_data=val_data, epochs=EPOCHS, callbacks=callbacks); return model
 
-# ==================== DATASET ====================
-class TextDataset(Dataset):
-    """Character-level text dataset"""
-    
-    def __init__(self, text, seq_length=100):
-        self.text = text
-        self.seq_length = seq_length
-        self.vocab_size = len(set(text))
-        
-    def __len__(self):
-        return len(self.text) - self.seq_length
-    
-    def __getitem__(self, idx):
-        # Input: sequence of characters
-        input_seq = self.text[idx:idx + self.seq_length]
-        # Target: next character
-        target = self.text[idx + self.seq_length]
-        
-        # Convert to tensor
-        input_tensor = torch.tensor([ord(c) % VOCAB_SIZE for c in input_seq], dtype=torch.long)
-        target_tensor = torch.tensor(ord(target) % VOCAB_SIZE, dtype=torch.long)
-        
-        return input_tensor, target_tensor
-
-# ==================== MODEL ====================
-class LanguageModel(nn.Module):
-    """LSTM-based Language Model"""
-    
-    def __init__(self, vocab_size=VOCAB_SIZE, embedding_dim=EMBEDDING_DIM, 
-                 hidden_dim=HIDDEN_DIM, num_layers=NUM_LAYERS, dropout=DROPOUT):
-        super(LanguageModel, self).__init__()
-        self.embedding = nn.Embedding(vocab_size, embedding_dim)
-        self.lstm = nn.LSTM(embedding_dim, hidden_dim, num_layers, 
-                           batch_first=True, dropout=dropout)
-        self.fc = nn.Linear(hidden_dim, vocab_size)
-        self.dropout = nn.Dropout(dropout)
-        
-    def forward(self, x):
-        x = self.embedding(x)
-        x = self.dropout(x)
-        lstm_out, (hidden, cell) = self.lstm(x)
-        # Use last hidden state
-        x = self.fc(lstm_out[:, -1, :])
-        return x
-
-# ==================== TRAINING FUNCTION ====================
-def train_model(model, train_loader, val_loader, epochs, learning_rate):
-    """Train the language model"""
-    
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=learning_rate)
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='min', 
-                                                      factor=0.5, patience=3)
-    
-    best_val_loss = float('inf')
-    
-    for epoch in range(epochs):
-        # Training phase
-        model.train()
-        train_loss = 0
-        for batch_idx, (inputs, targets) in enumerate(train_loader):
-            inputs, targets = inputs.to(DEVICE), targets.to(DEVICE)
-            
-            optimizer.zero_grad()
-            outputs = model(inputs)
-            loss = criterion(outputs, targets)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            
-            train_loss += loss.item()
-            
-            if (batch_idx + 1) % max(1, len(train_loader) // 5) == 0:
-                print(f"Epoch {epoch+1}/{epochs} | Batch {batch_idx+1}/{len(train_loader)} | "
-                      f"Loss: {loss.item():.4f}")
-        
-        avg_train_loss = train_loss / len(train_loader)
-        
-        # Validation phase
-        model.eval()
-        val_loss = 0
-        with torch.no_grad():
-            for inputs, targets in val_loader:
-                inputs, targets = inputs.to(DEVICE), targets.to(DEVICE)
-                outputs = model(inputs)
-                loss = criterion(outputs, targets)
-                val_loss += loss.item()
-        
-        avg_val_loss = val_loss / len(val_loader)
-        
-        print(f"\nEpoch {epoch+1}/{epochs}")
-        print(f"Train Loss: {avg_train_loss:.4f} | Val Loss: {avg_val_loss:.4f}\n")
-        
-        # Learning rate scheduling
-        scheduler.step(avg_val_loss)
-        
-        # Save best model
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
-            torch.save(model.state_dict(), 'best_model.pt')
-            print("✓ Best model saved!")
-    
-    # Load best model
-    model.load_state_dict(torch.load('best_model.pt'))
-    return model
-
-# ==================== TEXT GENERATION ====================
-def generate_text(model, prompt, length=200, temperature=1.0):
-    """Generate text using the trained model"""
-    
-    model.eval()
+def generate_text(model, prompt, char_to_idx, idx_to_char, length=100, temperature=0.8):
+    model_input = []
+    for char in prompt:
+        if char in char_to_idx: model_input.append(char_to_idx[char])
+    if not model_input: return prompt
     text = prompt
-    
-    with torch.no_grad():
-        for _ in range(length):
-            # Get last sequence_length characters
-            input_text = text[-SEQUENCE_LENGTH:]
-            input_tensor = torch.tensor([ord(c) % VOCAB_SIZE for c in input_text], 
-                                       dtype=torch.long).unsqueeze(0).to(DEVICE)
-            
-            # Generate prediction
-            output = model(input_tensor)
-            
-            # Apply temperature
-            output = output / temperature
-            probs = torch.softmax(output, dim=-1)
-            next_char_idx = torch.multinomial(probs[0], 1).item()
-            next_char = chr(next_char_idx)
-            
-            text += next_char
-            
-            # Stop at period or newline for natural conversation breaks
-            if next_char in '.!?\n':
-                break
-    
+    for _ in range(length):
+        sequence = model_input[-SEQUENCE_LENGTH:]
+        if len(sequence) < SEQUENCE_LENGTH: sequence = [0] * (SEQUENCE_LENGTH - len(sequence)) + sequence
+        x = np.array([sequence], dtype=np.int32); predictions = model.predict(x, verbose=0)[0]; temperature = max(temperature, 0.01); predictions = predictions / temperature; probabilities = tf.nn.softmax(predictions).numpy(); next_idx = np.random.choice(len(probabilities), p=probabilities); next_char = idx_to_char[next_idx]; text += next_char; model_input.append(next_idx)
+        if next_char in ".!?\n": break
     return text
 
-# ==================== CONVERSATION INTERFACE ====================
-def chat_with_model(model, max_response_length=80, temperature=0.8):
-    """Interactive conversation loop with the trained model"""
-    
-    print("\n" + "="*60)
-    print("Welcome to IronGPT - Conversational AI")
-    print("="*60)
-    print("Type your message and press Enter. Type 'quit' to exit.\n")
-    
-    while True:
-        user_input = input("You: ").strip()
-        
-        if user_input.lower() in ['quit', 'exit', 'bye']:
-            print("\nGoodbye!")
-            break
-        
-        if not user_input:
-            print("Please enter a message.\n")
-            continue
-        
-        # Generate response
-        response = generate_text(model, user_input, length=max_response_length, temperature=temperature)
-        
-        # Clean up response (remove the original input)
-        if response.startswith(user_input):
-            response = response[len(user_input):].strip()
-        
-        print(f"IronGPT: {response}\n")
-
-# ==================== MAIN ====================
 if __name__ == "__main__":
-    print("=" * 60)
-    print("Language Model Training with PyTorch")
-    print("=" * 60)
-    
-    # Load or create training data - Conversational dataset
-    # EDIT - Used basic problem generator instead of chatbot dataset
+    print("\nLoading training data...")
     from probgen_basic import format_as_sample_text
-    sample_text = format_as_sample_text()
-    
-    print(f"Dataset size: {len(sample_text)} characters")
-    print(f"Unique characters: {len(set(sample_text))}")
-    
-    # Create dataset and dataloaders
-    dataset = TextDataset(sample_text, seq_length=SEQUENCE_LENGTH)
-    train_size = int(0.8 * len(dataset))
-    val_size = len(dataset) - train_size
-    train_dataset, val_dataset = torch.utils.data.random_split(dataset, [train_size, val_size])
-    
-    train_loader = DataLoader(train_dataset, batch_size=BATCH_SIZE, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=BATCH_SIZE, shuffle=False)
-    
-    print(f"Training samples: {len(train_dataset)}")
-    print(f"Validation samples: {len(val_dataset)}")
-    print(f"Batches per epoch: {len(train_loader)}")
-    
-    # Initialize model
-    model = LanguageModel(vocab_size=VOCAB_SIZE, embedding_dim=EMBEDDING_DIM,
-                         hidden_dim=HIDDEN_DIM, num_layers=NUM_LAYERS, 
-                         dropout=DROPOUT).to(DEVICE)
-    
-    print(f"\nModel Parameters: {sum(p.numel() for p in model.parameters()):,}")
-    print(model)
-    
-    # Train model
-    print("\n" + "=" * 60)
-    print("Starting Training...")
-    print("=" * 60 + "\n")
-    
-    model = train_model(model, train_loader, val_loader, EPOCHS, LEARNING_RATE)
-    
-    # Show some example responses
-    print("\n" + "="*60)
-    print("Sample AI Responses")
-    print("="*60 + "\n")
-    
-    sample_prompts = [
-        "Hello",
-        "What can you",
-        "Tell me about"
-    ]
-    
-    for prompt in sample_prompts:
-        generated = generate_text(model, prompt, length=80, temperature=0.7)
-        print(f"User: {prompt}")
-        print(f"AI: {generated}\n")
-    
-    print("Training complete! Model saved as 'best_model.pt'")
-    
-    # Start interactive conversation
-    chat_with_model(model, max_response_length=80, temperature=0.8)
+    sample_text = format_as_sample_text(); print("Dataset size:", len(sample_text)); encoded, char_to_idx, idx_to_char, vocab_size = (prepare_data(sample_text)); print("Vocabulary size:", vocab_size)
+    if len(encoded) <= SEQUENCE_LENGTH: raise ValueError("Training text is too short.")
+    dataset = create_dataset(encoded); total_batches = sum(1 for _ in dataset)
+    if total_batches < 2: raise ValueError("Not enough training samples.")
+    split = int(total_batches * 0.8); train_data = dataset.take(split); val_data = dataset.skip(split); print("Training batches:", split); print("Validation batches:", total_batches - split)
+    with tf.device(DEVICE): model = build_model(vocab_size); model.summary(); print("\nStarting training...\n"); model = train_model(model, train_data, val_data)
+    print("\nTraining complete!")
